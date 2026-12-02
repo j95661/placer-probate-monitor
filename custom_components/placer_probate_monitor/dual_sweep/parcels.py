@@ -59,6 +59,22 @@ class ParcelHit:
         return asdict(self)
 
 
+def _strip_zip_codes(text: str) -> str:
+    """Remove a ZIP or ZIP+4 that follows a state or a comma.
+
+    Five-digit house numbers (10230, 36095) are not ZIP codes and must stay.
+    """
+    text = re.sub(
+        r"\b(?:CA|CALIFORNIA)\b[\s,]*\d{5}(?:-\d{4})?\b",
+        " ",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r",\s*\d{5}(?:-\d{4})?\b", " ", text)
+    text = re.sub(r"(?<=\s)\d{5}(?:-\d{4})?(?=\s*$)", " ", text)
+    return text
+
+
 def normalize_address(raw: str) -> dict[str, str]:
     """Strip suffix words, directionals, and City-of-X / County-of-Placer chrome."""
     text = re.sub(r"\s+", " ", (raw or "").strip())
@@ -70,8 +86,8 @@ def normalize_address(raw: str) -> dict[str, str]:
 
     text = re.sub(r",?\s*County\s+of\s+Placer\b", " ", text, flags=re.I)
     text = re.sub(r",?\s*Placer\s+County\b", " ", text, flags=re.I)
+    text = _strip_zip_codes(text)
     text = re.sub(r"\bCalifornia\b|\bCA\b", " ", text, flags=re.I)
-    text = re.sub(r"\b\d{5}(?:-\d{4})?\b", " ", text)
     text = re.sub(r"[#].*$", " ", text)
     text = re.sub(r"[,.]", " ", text)
     text = re.sub(r"\s+", " ", text).strip().upper()
@@ -99,12 +115,16 @@ def normalize_address(raw: str) -> dict[str, str]:
         tokens = tokens[:-1]
 
     # If city was parsed from the original line, strip it from street tokens
-    # (comma removal can leave "PALM AVENUE AUBURN").
+    # (comma removal can leave "PALM AVENUE AUBURN", sometimes twice).
     if city:
         city_toks = city.split()
-        if len(tokens) >= len(city_toks) and tokens[-len(city_toks) :] == city_toks:
+        while (
+            city_toks
+            and len(tokens) >= len(city_toks)
+            and tokens[-len(city_toks) :] == city_toks
+        ):
             tokens = tokens[: -len(city_toks)]
-        elif tokens and tokens[-1] == city_toks[0]:
+        if tokens and city_toks and tokens[-1] == city_toks[0]:
             tokens = tokens[:-1]
 
     if tokens:
